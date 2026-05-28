@@ -71,15 +71,52 @@ async function generateImage(env, body) {
     }
 
     const input = { prompt: body.prompt };
-    if (body.steps) input.steps = body.steps;
-    if (body.seed) input.seed = body.seed;
+    for (const key of ["steps", "seed", "negative_prompt", "height", "width", "num_steps", "strength", "guidance"]) {
+        if (body[key] !== undefined) input[key] = body[key];
+    }
+
+    if (body.size && !input.width && !input.height) {
+        const [width, height] = body.size.split("x").map(Number);
+        if (width && height) {
+            input.width = width;
+            input.height = height;
+        }
+    }
 
     const result = await env.AI.run(
         body.model || env.MODEL || "@cf/black-forest-labs/flux-1-schnell",
         input
     );
 
-    return result.image;
+    return await imageToBase64(result);
+}
+
+async function imageToBase64(result) {
+    if (result?.image) {
+        return result.image;
+    }
+
+    if (result instanceof ReadableStream) {
+        return bytesToBase64(new Uint8Array(await new Response(result).arrayBuffer()));
+    }
+
+    if (result instanceof ArrayBuffer) {
+        return bytesToBase64(new Uint8Array(result));
+    }
+
+    if (ArrayBuffer.isView(result)) {
+        return bytesToBase64(new Uint8Array(result.buffer, result.byteOffset, result.byteLength));
+    }
+
+    throw new Error("Unsupported Workers AI image response");
+}
+
+function bytesToBase64(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
 }
 
 function openAIError(message, status) {

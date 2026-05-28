@@ -138,7 +138,7 @@ document.body.appendChild(img);
 
 ## 📝 Notes
 - 🆓 **Free Tier:** Cloudflare Workers AI includes a daily free Neurons allocation. See [Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) for details.
-- 🎨 **Models:** You can set `MODEL` or pass `model` in the request body. The default is `@cf/black-forest-labs/flux-1-schnell`.
+- 🎨 **Models:** You can set `MODEL` or pass `model` in the request body. The default is `@cf/black-forest-labs/flux-1-schnell`. Other Cloudflare text-to-image models can work too when their Workers AI binding accepts the forwarded image parameters and returns image data.
 - 📦 **Response format:** The OpenAI-compatible endpoint returns `b64_json` by default. If `response_format` is `url`, it returns a data URL.
 - 🔒 **Security:** Keep your API key secret. Rotate it if needed.
 
