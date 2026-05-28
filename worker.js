@@ -1,51 +1,111 @@
 export default {
     async fetch(request, env) {
-        const API_KEY = env.API_KEY;
         const url = new URL(request.url);
         const auth = request.headers.get("Authorization");
 
-        // 🔐 Simple API key check
-        if (auth !== `Bearer ${API_KEY}`) {
-            return json({ error: "Unauthorized" }, 401);
+        if (request.method === "OPTIONS") {
+            return new Response(null, { status: 204, headers: corsHeaders() });
         }
 
-        // 🚫 Only allow POST requests to /
-        if (request.method !== "POST" || url.pathname !== "/") {
-            return json({ error: "Not allowed" }, 405);
+        if (!env.API_KEY) {
+            return openAIError("API_KEY is not configured", 500);
+        }
+
+        if (auth !== `Bearer ${env.API_KEY}`) {
+            return openAIError("Unauthorized", 401);
+        }
+
+        if (request.method !== "POST") {
+            return openAIError("Not allowed", 405);
         }
 
         try {
-            const { prompt } = await request.json();
+            if (url.pathname === "/v1/images/generations") {
+                return await openAIImageResponse(request, env);
+            }
 
-            if (!prompt) return json({ error: "Prompt is required" }, 400);
+            if (url.pathname === "/") {
+                return await imageResponse(request, env);
+            }
 
-            // Choose model from the following list:
-            // "@cf/blackforestlabs/ux-1-schnell"
-            // "@cf/bytedance/stable-diffusion-xl-lightning"
-            // "@cf/lykon/dreamshaper-8-lcm"
-            // "@cf/runwayml/stable-diffusion-v1-5-img2img"
-            // "@cf/runwayml/stable-diffusion-v1-5-inpainting"
-            // "@cf/stabilityai/stable-diffusion-xl-base-1.0"
-
-            // 🧠 Generate image from prompt
-            const result = await env.AI.run(
-                "@cf/stabilityai/stable-diffusion-xl-base-1.0",
-                { prompt }
-            );
-
-            return new Response(result, {
-                headers: { "Content-Type": "image/jpeg" },
-            });
+            return openAIError("Not found", 404);
         } catch (err) {
-            return json({ error: "Failed to generate image", details: err.message }, 500);
+            return openAIError(err.message || "Failed to generate image", 500);
         }
     },
 };
 
-// 📦 Function to return JSON responses
+async function openAIImageResponse(request, env) {
+    const body = await request.json();
+    const image = await generateImage(env, body);
+
+    if (body.response_format === "url") {
+        return json({
+            created: Math.floor(Date.now() / 1000),
+            data: [{ url: `data:image/jpeg;base64,${image}` }],
+        });
+    }
+
+    return json({
+        created: Math.floor(Date.now() / 1000),
+        data: [{ b64_json: image }],
+    });
+}
+
+async function imageResponse(request, env) {
+    const body = await request.json();
+    const image = await generateImage(env, body);
+    const binary = Uint8Array.from(atob(image), (char) => char.charCodeAt(0));
+
+    return new Response(binary, {
+        headers: {
+            ...corsHeaders(),
+            "Content-Type": "image/jpeg",
+        },
+    });
+}
+
+async function generateImage(env, body) {
+    if (!body.prompt) {
+        throw new Error("Prompt is required");
+    }
+
+    const input = { prompt: body.prompt };
+    if (body.steps) input.steps = body.steps;
+    if (body.seed) input.seed = body.seed;
+
+    const result = await env.AI.run(
+        body.model || env.MODEL || "@cf/black-forest-labs/flux-1-schnell",
+        input
+    );
+
+    return result.image;
+}
+
+function openAIError(message, status) {
+    return json({
+        error: {
+            message,
+            type: "invalid_request_error",
+            code: null,
+        },
+    }, status);
+}
+
 function json(data, status = 200) {
     return new Response(JSON.stringify(data), {
         status,
-        headers: { "Content-Type": "application/json" },
+        headers: {
+            ...corsHeaders(),
+            "Content-Type": "application/json",
+        },
     });
+}
+
+function corsHeaders() {
+    return {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    };
 }
